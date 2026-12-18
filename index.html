@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="id"><head><base target="_top"><meta charset="utf-8">
+<html lang="id"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Smart Card Kantin</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -158,6 +158,8 @@ input,select{border:1px solid var(--bd);background:var(--card);color:var(--tx);b
 </div>
 
 <script>
+/* === ISI DENGAN URL WEB APP APPS SCRIPT (Deploy > Manage deployments > Web app URL, berakhiran /exec) === */
+var API_URL='https://script.google.com/macros/s/AKfycby4bMtSjM2OI4klSL5Cv2ktc93d07NsQDzZ_jdGQYGxFTYBYRVrXM9KXjZz1k-rzUS45Q/exec';
 var S={token:null,user:null,set:{},menus:[],page:null,today:''},open={};
 var $=function(s,r){return(r||document).querySelector(s)};
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -171,9 +173,12 @@ function badge(k){return{k:k,t:'Status',f:function(r){var v=r[k];return'<span cl
 function lowStok(r){return r.stok_minimal>0&&r.stok<=r.stok_minimal}
 function fail(e){toast(e.message||String(e),1)}
 function toast(m,er){var d=document.createElement('div');d.className='ts'+(er?' er':'');d.textContent=m;$('#tst').appendChild(d);setTimeout(function(){d.remove()},er?5000:2800)}
-function api(act,p){return new Promise(function(ok,no){google.script.run
- .withSuccessHandler(function(r){if(r&&r.ok)ok(r.data);else{if(r&&/^Sesi/.test(r.msg))logout(true);no(new Error(r?r.msg:'Gagal'))}})
- .withFailureHandler(no).api(S.token,act,p||{})})}
+function api(act,p){
+ if(!/^https:\/\/script\.google(usercontent)?\.com\//.test(API_URL))return Promise.reject(new Error('API_URL belum diisi. Edit index.html dan isi URL Web App Apps Script.'));
+ return fetch(API_URL,{method:'POST',redirect:'follow',body:JSON.stringify({t:S.token,a:act,p:p||{}})}) // tanpa header Content-Type = tanpa preflight CORS
+ .then(function(r){return r.json()})
+ .then(function(r){if(r&&r.ok)return r.data;if(r&&/^Sesi/.test(r.msg))logout(true);throw new Error(r?r.msg:'Gagal')})
+ .catch(function(e){if(e&&(e.name=='TypeError'||e.name=='SyntaxError'))throw new Error('Gagal terhubung ke server. Pastikan Web App di-deploy: Execute as "Me", akses "Anyone", dan API_URL benar.');throw e})}
 function store(k,v){try{if(v==null)localStorage.removeItem(k);else if(v===undefined)return localStorage.getItem(k);else localStorage.setItem(k,v)}catch(e){}}
 function refresh(){if(/^(dashboard|trx|trxg|trxu|topup|topupg)$/.test(S.page))go(S.page)}
 
