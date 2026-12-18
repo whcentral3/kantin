@@ -214,7 +214,7 @@ function formModal(title,fields,rec,save){
  var m=modal(title,h);
  m.querySelectorAll('[data-cam]').forEach(function(b){var w=b.parentNode,inp=w.querySelector('input:not([type=file])'),fi=w.querySelector('[data-cf]');
   inp.addEventListener('keydown',function(e){if(e.key=='Enter')e.preventDefault()}); // Enter dari scanner USB tidak submit form
-  b.onclick=function(){fi.click()};
+  b.onclick=function(){camScan(function(v){inp.value=v;toast('Terbaca: '+v)},{bar:true})};
   fi.onchange=function(){var f=this.files[0];this.value='';if(!f)return;toast('Membaca barcode...');decodeImg(f,true).then(function(v){inp.value=v;toast('Terbaca: '+v)}).catch(fail)};
   if(!('ontouchstart' in window))setTimeout(function(){inp.focus()},100)});
  $('form',m).onsubmit=function(e){e.preventDefault();var v={};
@@ -237,7 +237,7 @@ function mkTable(box,c){
  box.addEventListener('click',function(e){var t=e.target,b;
   if(b=t.closest('[data-pg]')){st.p+=+b.dataset.pg;body();return}
   if(t.closest('[data-add]')){c.add();return}
-  if(t.closest('[data-cam]')){$('[data-cf]',box).click();return}
+  if(t.closest('[data-cam]')){camScan(function(v){var q=$('.sq',box);q.value=v;st.q=v;st.p=1;body()},{bar:true});return}
   if(t.closest('[data-ex]')){var d=filt().map(function(r){var o={};c.cols.forEach(function(x){o[x.t]=x.xv?x.xv(r):r[x.k]});return o}),wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(d),'Data');XLSX.writeFile(wb,(c.file||c.title).replace(/[\\\/:*?"<>|]/g,'-')+'.xlsx');return}
   var tr=t.closest('tr[data-i]');if(!tr)return;var r=st.cur[+tr.dataset.i];
   if(b=t.closest('[data-a]')){b.dataset.a=='e'?c.edit(r):c.delAct(r);return}
@@ -271,7 +271,7 @@ function crud(c){return function(el){
    o.keep = kosongkan & fokus lagi setelah scan (scan item beruntun), o.ph = placeholder */
 function scanner(el,cb,o){o=o||{};
  var ph=o.ph||('Ketik ID / '+(o.e=='guru'?'NIP':'NIS')+' / nama, atau scan scanner USB');
- el.innerHTML='<div class="sr"><div class="sw"><input id="si" placeholder="'+esc(ph)+'" autocomplete="off"><div class="sgs" id="sgl" style="display:none"></div></div><button class="btn" id="sg">'+(o.bar?'<i class="fa fa-plus"></i>':'Cari')+'</button><button class="btn" id="sp" title="Buka kamera HP lalu foto '+(o.bar?'barcode':'QR kartu')+'"><i class="fa fa-camera"></i><span class="hm"> Scan Kamera</span></button><input type="file" id="sfi" accept="image/*" capture="environment" hidden></div>';
+ el.innerHTML='<div class="sr"><div class="sw"><input id="si" placeholder="'+esc(ph)+'" autocomplete="off"><div class="sgs" id="sgl" style="display:none"></div></div><button class="btn" id="sg">'+(o.bar?'<i class="fa fa-plus"></i>':'Cari')+'</button><button class="btn" id="sp" title="Buka kamera HP lalu arahkan ke '+(o.bar?'barcode':'QR kartu')+'"><i class="fa fa-camera"></i><span class="hm"> Scan Kamera</span></button><input type="file" id="sfi" accept="image/*" capture="environment" hidden></div>';
  var i=$('#si',el),bx=$('#sgl',el),tm=0,seq=0;
  function hide(){bx.style.display='none';bx.innerHTML=''}
  function go(v){v=String(v).trim();if(!v)return;clearTimeout(tm);seq++;hide();if(o.keep){i.value='';if(!('ontouchstart' in window))i.focus()}cb(v)}
@@ -281,9 +281,35 @@ function scanner(el,cb,o){o=o||{};
    bx.innerHTML=r.length?r.map(function(x){return'<div data-id="'+esc(x.id)+'"><span><b>'+esc(x.nama)+'</b><br><small class="mu">'+esc(x.grp)+' &bull; '+esc(x.id)+(o.e?'':' &bull; '+(x.t=='guru'?'Guru/Pegawai':'Siswa'))+'</small></span><span class="mu">'+rp(x.saldo)+'</span></div>'}).join(''):'<div class="mu">Tidak ditemukan</div>';bx.style.display='block'}).catch(function(){})},350)});
  bx.onclick=function(e){var d=e.target.closest('[data-id]');if(d)go(d.dataset.id)};
  $('#sg',el).onclick=function(){go(i.value)};
- $('#sp',el).onclick=function(){$('#sfi',el).click()};
+ $('#sp',el).onclick=function(){camScan(go,{bar:o.bar,multi:o.keep})};
  $('#sfi',el).onchange=function(){var f=this.files[0];this.value='';if(!f)return;toast('Membaca '+(o.bar?'barcode':'QR')+'...');decodeImg(f,o.bar).then(go).catch(fail)};
  if(!('ontouchstart' in window))setTimeout(function(){i.focus()},150)}
+
+/* ---------- bunyi beep + kamera live ---------- */
+var AC=null;
+function unlockAudio(){try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();if(AC.state=='suspended')AC.resume()}catch(e){}}
+function beep(ok){try{unlockAudio();if(!AC)return;var t=AC.currentTime,n=ok===false?[[300,0,.25]]:[[1800,0,.09],[2400,.1,.12]];
+ n.forEach(function(x){var o=AC.createOscillator(),g=AC.createGain();o.type=ok===false?'sawtooth':'square';o.frequency.value=x[0];
+  g.gain.setValueAtTime(.0001,t+x[1]);g.gain.exponentialRampToValueAtTime(.25,t+x[1]+.01);g.gain.exponentialRampToValueAtTime(.0001,t+x[1]+x[2]);
+  o.connect(g);g.connect(AC.destination);o.start(t+x[1]);o.stop(t+x[1]+x[2]+.02)});
+ if(ok!==false&&navigator.vibrate)navigator.vibrate(60)}catch(e){}}
+/* o.bar = semua format barcode + QR; o.multi = kamera tetap terbuka (scan item beruntun) */
+function camScan(cb,o){o=o||{};unlockAudio();
+ if(!window.Html5Qrcode){toast('Library kamera belum termuat',1);return}
+ var closed=false,on=false,last='',lt=0,
+  m=modal('Scan '+(o.bar?'Barcode / QR':'QR Kartu'),'<div id="rdc" style="width:100%;max-width:420px;margin:0 auto;min-height:220px;background:#000;border-radius:8px;overflow:hidden"></div><p class="mu" id="rdm" style="text-align:center">Mengaktifkan kamera...</p><div class="fr"><button class="btn s2" data-x>'+(o.multi?'Selesai':'Batal')+'</button></div>',{w:'sm'}),
+  cfg={verbose:false,useBarCodeDetectorIfSupported:true};
+ if(!o.bar)cfg.formatsToSupport=[Html5QrcodeSupportedFormats.QR_CODE];
+ var q=new Html5Qrcode('rdc',cfg);
+ function stop(){if(on){on=false;q.stop().then(function(){q.clear()}).catch(function(){})}}
+ m.onc=function(){closed=true;stop()};
+ function ok(txt){var n=Date.now();if(closed||(txt==last&&n-lt<2000))return;last=txt;lt=n;beep();
+  if(o.multi){cb(txt);return}
+  m.close();cb(txt)}
+ q.start({facingMode:'environment'},{fps:12,qrbox:function(w,h){var s=Math.floor(Math.min(w,h)*.8);return o.bar?{width:Math.floor(w*.85),height:Math.floor(s*.55)}:{width:s,height:s}}},ok,function(){})
+ .then(function(){on=true;if(closed){stop();return}$('#rdm',m).textContent=o.multi?'Arahkan ke barcode. Beep = berhasil, kamera tetap aktif.':'Arahkan kamera ke '+(o.bar?'barcode / QR':'QR kartu')+'.'})
+ .catch(function(){var e=$('#rdm',m);if(e){e.className='neg';e.textContent='Kamera tidak bisa dibuka. Izinkan akses kamera di browser (harus HTTPS), lalu coba lagi.'}beep(false)})}
+
 function viaBD(f,bar){if(!window.BarcodeDetector)return Promise.reject();
  return BarcodeDetector.getSupportedFormats().then(function(fs){var w=bar?fs:fs.filter(function(x){return x=='qr_code'});if(!w.length)throw 0;
   return createImageBitmap(f).then(function(b){return new BarcodeDetector({formats:w}).detect(b)})}).then(function(r){if(r&&r[0]&&r[0].rawValue)return r[0].rawValue;throw 0})}
@@ -293,7 +319,7 @@ function viaJs(f){return new Promise(function(ok,no){var u=URL.createObjectURL(f
  no()};im.onerror=no;im.src=u})}
 function viaH5(f){var d=document.getElementById('hq');if(!d){d=document.createElement('div');d.id='hq';d.style.display='none';document.body.appendChild(d)}return new Html5Qrcode('hq').scanFile(f,false)}
 /* bar=true: barcode item (EAN/Code128/QR dll); false: QR kartu */
-function decodeImg(f,bar){return(bar?[viaBD,viaH5,viaJs]:[viaBD,viaJs,viaH5]).reduce(function(p,fn){return p.catch(function(){return fn(f,bar)})},Promise.reject()).catch(function(){throw new Error(bar?'Barcode tidak terbaca. Foto lebih dekat & lurus (barcode memenuhi sebagian besar layar), terang, tanpa silau, lalu coba lagi.':'QR tidak terbaca. Foto lebih dekat (QR memenuhi sekitar separuh layar), terang, tanpa silau, lalu coba lagi.')})}
+function decodeImg(f,bar){return(bar?[viaBD,viaH5,viaJs]:[viaBD,viaJs,viaH5]).reduce(function(p,fn){return p.catch(function(){return fn(f,bar)})},Promise.reject()).then(function(v){beep();return v}).catch(function(){throw new Error(bar?'Barcode tidak terbaca. Foto lebih dekat & lurus (barcode memenuhi sebagian besar layar), terang, tanpa silau, lalu coba lagi.':'QR tidak terbaca. Foto lebih dekat (QR memenuhi sekitar separuh layar), terang, tanpa silau, lalu coba lagi.')})}
 function stuCard(s){return'<div class="stu"><div><b>'+esc(s.nama)+'</b><br><span class="mu">'+esc(grp(s))+' '+esc(s.lembaga)+' &bull; '+esc(s.id)+'</span></div><div><span class="mu" style="font-size:.6em;display:block">SALDO</span><span class="bal" id="sal">'+rp(s.saldo)+'</span></div></div>'}
 function cardHtml(s){var sk=S.set.sekolah||S.set.appName;return'<div class="cd"><div class="c1">'+(S.set.logo?'<img src="'+S.set.logo+'">':'<i class="fa fa-graduation-cap"></i>')+'<div><b>'+esc(sk)+'</b><small>'+esc(S.set.appName)+'</small></div></div><div class="qr" data-q="'+esc(s.id)+'"></div><div class="c2"><b>'+esc(s.nama)+'</b><span>'+esc((grp(s)+' '+s.lembaga).trim())+'</span><em>'+esc(s.id)+'</em></div><div class="c3">Kartu ini milik <b>'+esc(sk)+'</b><br>Mohon dikembalikan jika ditemukan</div></div>'}
 function mkQR(r){r.querySelectorAll('[data-q]').forEach(function(e){e.innerHTML='';new QRCode(e,{text:e.dataset.q,width:240,height:240,colorDark:'#000000',colorLight:'#ffffff',correctLevel:QRCode.CorrectLevel.M})})}
@@ -307,7 +333,8 @@ function trxModal(tp,done,pre){
  function loadItems(){return api('list',{e:'items'}).then(function(r){st.items=r.filter(function(x){return x.aktif!='N'});itemBtns()}).catch(fail)}
  function start(){st.s=null;st.cart=[];if(um){draw();return}$('#bd',m).innerHTML='';scanner($('#sc',m),function(c){api('find',{code:c,e:tp}).then(function(s){st.s=s;draw()}).catch(fail)},{e:tp})}
  function onBar(c){var k=c.trim().toLowerCase(),it=st.items.filter(function(x){return x.id.toLowerCase()==k})[0];
-  if(!it){toast('Barcode tidak ditemukan: '+c,1);return}
+  if(!it){beep(false);toast('Barcode tidak ditemukan: '+c,1);return}
+  beep();
   var f=st.cart.filter(function(x){return x.item_id==it.id})[0];f?f.qty++:st.cart.push({item_id:it.id,item:it.nama,harga:it.harga_jual,qty:1});
   if(it.stok<=0)toast(it.nama+' ditambahkan (stok di sistem 0)',1);else toast('+ '+it.nama);cart()}
  function draw(){var b=$('#bd',m);
