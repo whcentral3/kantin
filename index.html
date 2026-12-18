@@ -167,7 +167,14 @@ function fmt(n){return(Number(n)||0).toLocaleString('id-ID')}
 function num(v){return Number(String(v==null?'':v).replace(/\D/g,''))||0}
 function rp(n){return 'Rp '+(Number(n)||0).toLocaleString('id-ID')}
 function grp(s){return s.kelas||s.jabatan||''}
-function can(a){return({admin:'aed',manager:'aed',user:'ae',owner:''}[S.user.role]||'').indexOf(a)>=0}
+var ROLES=['admin','owner','manager','supervisor','leader','staf','user','walmur','client'];
+var ADMIN_PG={settings:1,menus:1,users:1,akses:1};
+var PGL={dashboard:'Dashboard',trx:'Transaksi Siswa',trxg:'Transaksi Guru/Pegawai',trxu:'Transaksi Umum',topup:'Topup Siswa',topupg:'Topup Guru/Pegawai',kartu:'Cetak Kartu',items:'Item Kantin',siswa:'Data Siswa',guru:'Data Guru/Pegawai',laporan:'Laporan Bulanan'};
+var VONLY={dashboard:1,kartu:1,laporan:1};
+/* hak akses: v=lihat a=tambah e=ubah d=hapus; per halaman (default: halaman yang sedang dibuka) */
+function can(a,pg){if(S.user.role=='admin')return true;return((S.user.perm||{})[pg||S.page]||'').indexOf(a)>=0}
+function pageOk(p){if(!p||S.user.role=='admin')return true;if(ADMIN_PG[p])return false;return can('v',p)}
+function canScan(){return['trx','trxg','topup','topupg'].some(function(g){return can('a',g)})}
 function R(k,t){return{k:k,t:t,n:1,f:function(r){return rp(r[k])}}}
 function badge(k){return{k:k,t:'Status',f:function(r){var v=r[k];return'<span class="bg '+(v=='Aktif'||v=='Y'?'ok':'no')+'">'+esc(v)+'</span>'}}}
 function lowStok(r){return r.stok_minimal>0&&r.stok<=r.stok_minimal}
@@ -344,7 +351,7 @@ function quickScan(){
  var m=modal('Scan Kartu','<div id="sc"></div><div id="bd"></div>',{w:'lg'});
  function start(){$('#bd',m).innerHTML='';scanner($('#sc',m),function(c){api('find',{code:c}).then(show).catch(fail)})}
  function show(s){$('#sc',m).innerHTML='';var b=$('#bd',m);
-  b.innerHTML=stuCard(s)+'<div class="fr" style="justify-content:flex-start"><button class="btn s2" id="ag"><i class="fa fa-qrcode"></i> Scan lagi</button>'+(can('a')?'<button class="btn" id="tx"><i class="fa fa-cash-register"></i> Add Transaksi</button><button class="btn" id="tu"><i class="fa fa-wallet"></i> Top Up</button>':'')+'</div><div id="rw"></div>';
+  b.innerHTML=stuCard(s)+'<div class="fr" style="justify-content:flex-start"><button class="btn s2" id="ag"><i class="fa fa-qrcode"></i> Scan lagi</button>'+(can('a',s._t=='guru'?'trxg':'trx')?'<button class="btn" id="tx"><i class="fa fa-cash-register"></i> Add Transaksi</button>':'')+(can('a',s._t=='guru'?'topupg':'topup')?'<button class="btn" id="tu"><i class="fa fa-wallet"></i> Top Up</button>':'')+'</div><div id="rw"></div>';
   api('detail',{e:s._t,id:s.id}).then(function(d){$('#rw',m).innerHTML='<h4>Transaksi terakhir</h4>'+mini([['Tanggal','tanggal'],['Total','total','rp'],['Saldo Akhir','saldo_akhir','rp']],d.trx.slice(0,5))}).catch(function(){});
   $('#ag',m).onclick=start;
   var t=$('#tx',m);if(t)t.onclick=function(){m.close();trxModal(s._t,refresh,s)};
@@ -384,13 +391,13 @@ var pItems=crud({e:'items',title:'Item Kantin',icon:'fa-utensils',scan:1,name:fu
  onForm:function(m){var f=$('form',m),u=function(){var b=num(f.elements.harga_beli.value),j=num(f.elements.harga_jual.value);$('#mgv',m).textContent=rp(j-b)+' ('+(j?Math.round((j-b)/j*1000)/10:0)+'%)'};f.addEventListener('input',u);u()}});
 var pUsers=crud({e:'users',title:'User',icon:'fa-users-gear',name:function(r){return r.username},
  cols:[{k:'username',t:'Username'},{k:'nama',t:'Nama'},{k:'role',t:'Role'},badge('aktif')],
- fields:[{k:'username',l:'Username',r:1},{k:'nama',l:'Nama',r:1},{k:'role',l:'Role',t:'select',o:['admin','user','manager','owner']},{k:'password',l:'Password',t:'password'},{k:'aktif',l:'Aktif',t:'select',o:[['Y','Ya'],['N','Tidak']],d:'Y'}]});
+ fields:[{k:'username',l:'Username',r:1},{k:'nama',l:'Nama',r:1},{k:'role',l:'Role',t:'select',o:ROLES},{k:'password',l:'Password',t:'password'},{k:'aktif',l:'Aktif',t:'select',o:[['Y','Ya'],['N','Tidak']],d:'Y'}]});
 var pMenus=crud({e:'menus',title:'Menu & Submenu',icon:'fa-bars',name:function(r){return r.label},after:function(){loadMenus()},
  cols:[{k:'urut',t:'Urut',n:1},{k:'label',t:'Label',f:function(r){return'<i class="fa '+esc(r.icon)+'"></i> '+esc(r.label)}},{k:'parent',t:'Induk',f:function(r){var p=S.menus.filter(function(m){return m.id==r.parent})[0];return esc(p?p.label:'-')}},{k:'page',t:'Halaman'},{k:'roles',t:'Role',c:'hm'},badge('aktif')],
  fieldsFn:function(){return[{k:'label',l:'Label',r:1},{k:'icon',l:'Icon (Font Awesome, mis. fa-store)'},
   {k:'parent',l:'Induk (kosong = menu utama)',t:'select',o:[['','- menu utama -']].concat(S.menus.filter(function(m){return!m.parent}).map(function(m){return[m.id,m.label]}))},
   {k:'page',l:'Halaman',t:'select',o:[['','- tanpa halaman (induk) -']].concat(Object.keys(PAGES).map(function(p){return[p,p]}))},
-  {k:'urut',l:'Urutan',t:'number',d:99},{k:'roles',l:'Role (pisah koma)',d:'admin,manager,user,owner'},{k:'aktif',l:'Tampil',t:'select',o:[['Y','Ya'],['N','Tidak']],d:'Y'}]}});
+  {k:'urut',l:'Urutan',t:'number',d:99},{k:'roles',l:'Role (pisah koma)',d:ROLES.join(',')},{k:'aktif',l:'Tampil',t:'select',o:[['Y','Ya'],['N','Tidak']],d:'Y'}]}});
 
 function pDash(el){api('dash').then(function(d){
  var c=function(i,l,v,k){return'<div class="cds sc'+(String(v).length>8?' lg':'')+'" style="--c:'+k+'"><i class="fa '+i+'"></i><div><small>'+l+'</small><b>'+v+'</b></div></div>'};
@@ -441,14 +448,48 @@ function pSet(el){var s=S.set,fonts=['Arial','Verdana','Tahoma','Trebuchet MS','
  $('#sf2').onsubmit=function(e){e.preventDefault();var v={};['appName','sekolah','primary','accent','font','fontSize'].forEach(function(k){v[k]=this.elements[k].value}.bind(this));save(v)};
  $('#rst').onclick=function(){lg='';save({appName:'Smart Card Kantin',sekolah:'',primary:'#6d28d9',accent:'#7c3aed',font:'Arial',fontSize:'13'});go('settings')}}
 
-var PAGES={dashboard:pDash,trx:pTrx,trxg:pTrxG,trxu:pTrxU,topup:pTopup,topupg:pTopupG,siswa:pSiswa,guru:pGuru,kartu:pKartu,items:pItems,laporan:pLap,settings:pSet,menus:pMenus,users:pUsers};
+
+/* ---------- Hak Akses & Tampilan Menu (khusus admin) ---------- */
+function pAkses(el){
+ var D=null,MR=[],role='manager',tab='menu';
+ el.innerHTML='<div class="tc"><div class="th"><h2><i class="fa fa-user-shield"></i> Hak Akses &amp; Tampilan Menu</h2><div class="tt"><button class="btn" data-t="menu">Tampilan Menu</button><button class="btn s2" data-t="perm">Hak Akses (Lihat / Tambah / Ubah / Hapus)</button></div></div><div id="ak" class="mu">Memuat...</div></div>';
+ var ak=$('#ak',el);
+ function ordered(ms){var top=ms.filter(function(m){return!m.parent}).sort(function(a,b){return a.urut-b.urut}),o=[];
+  top.forEach(function(m){o.push(m);ms.filter(function(x){return x.parent==m.id}).sort(function(a,b){return a.urut-b.urut}).forEach(function(c){o.push(c)})});return o}
+ function drawMenu(){
+  ak.className='';
+  ak.innerHTML='<p class="mu">Centang role yang boleh melihat menu/submenu. Menu hanya tampil jika role juga punya hak <b>Lihat</b> pada halamannya (tab Hak Akses). Admin selalu punya akses.</p><div class="tw"><table><thead><tr><th>Menu</th>'+ROLES.map(function(r){return'<th style="text-align:center">'+r+'</th>'}).join('')+'</tr></thead><tbody>'
+  +MR.map(function(m){var rs=(m.roles||'').split(',').map(function(x){return x.trim()});
+   return'<tr><td>'+(m.parent?'&nbsp;&nbsp;&nbsp;&bull; '+esc(m.label):'<b>'+esc(m.label)+'</b>')+'</td>'+ROLES.map(function(r){return'<td style="text-align:center"><input type="checkbox" data-m="'+m.id+'" data-r="'+r+'"'+(r=='admin'||rs.indexOf(r)>=0?' checked':'')+(r=='admin'?' disabled':'')+'></td>'}).join('')+'</tr>'}).join('')
+  +'</tbody></table></div><div class="fr"><button class="btn" id="sm"><i class="fa fa-floppy-disk"></i> Simpan Tampilan Menu</button></div>'}
+ function drawPerm(){
+  ak.className='';var cur=D.perm[role];
+  ak.innerHTML='<div class="tt" style="margin:6px 0"><label>Role: <select id="pr">'+ROLES.filter(function(r){return r!='admin'}).map(function(r){return'<option'+(r==role?' selected':'')+'>'+r+'</option>'}).join('')+'</select></label></div><p class="mu">Admin selalu akses penuh. Pengaturan, Menu, User &amp; Hak Akses khusus admin. Tanpa <b>Lihat</b>, halaman tidak bisa dibuka. Ubah/Hapus pada transaksi &amp; top up mengatur ubah keterangan / hapus (saldo dikembalikan otomatis).</p><div class="tw"><table><thead><tr><th>Halaman</th><th style="text-align:center">Lihat</th><th style="text-align:center">Tambah</th><th style="text-align:center">Ubah</th><th style="text-align:center">Hapus</th></tr></thead><tbody>'
+  +D.pages.map(function(p){var v=cur[p]||'';return'<tr><td>'+esc(PGL[p]||p)+'</td>'+['v','a','e','d'].map(function(k){return'<td style="text-align:center">'+((VONLY[p]&&k!='v')?'<span class="mu">-</span>':'<input type="checkbox" data-p="'+p+'" data-k="'+k+'"'+(v.indexOf(k)>=0?' checked':'')+'>')+'</td>'}).join('')+'</tr>'}).join('')
+  +'</tbody></table></div><div class="fr"><button class="btn" id="sp2"><i class="fa fa-floppy-disk"></i> Simpan Hak Akses (semua role)</button></div>'}
+ function draw(){el.querySelectorAll('[data-t]').forEach(function(b){b.className='btn'+(b.dataset.t==tab?'':' s2')});tab=='menu'?drawMenu():drawPerm()}
+ el.querySelector('.tt').onclick=function(e){var b=e.target.closest('[data-t]');if(b){tab=b.dataset.t;draw()}};
+ ak.onchange=function(e){var t=e.target;
+  if(t.id=='pr'){role=t.value;drawPerm();return}
+  if(!t.dataset.p)return;
+  var row=t.closest('tr'),bx=row.querySelectorAll('input[type=checkbox]');
+  if(t.dataset.k=='v'&&!t.checked)bx.forEach(function(b){b.checked=false});
+  else if(t.checked)row.querySelector('[data-k=v]').checked=true;
+  D.perm[role][t.dataset.p]=Array.prototype.filter.call(bx,function(b){return b.checked}).map(function(b){return b.dataset.k}).join('')};
+ ak.onclick=function(e){var b=e.target.closest('button');if(!b)return;
+  if(b.id=='sm'){var m={};MR.forEach(function(x){m[x.id]=ROLES.filter(function(r){var c=$('[data-m="'+x.id+'"][data-r="'+r+'"]',ak);return r=='admin'||(c&&c.checked)}).join(',')});
+   b.disabled=true;api('menuSave',{m:m}).then(function(){toast('Tampilan menu tersimpan');return loadMenus()}).then(function(){b.disabled=false}).catch(function(er){b.disabled=false;fail(er)})}
+  else if(b.id=='sp2'){b.disabled=true;api('permSave',{perm:D.perm}).then(function(){toast('Hak akses tersimpan');b.disabled=false}).catch(function(er){b.disabled=false;fail(er)})}};
+ Promise.all([api('permGet'),api('list',{e:'menus'})]).then(function(r){D=r[0];MR=ordered(r[1]);draw()}).catch(fail)}
+
+var PAGES={dashboard:pDash,trx:pTrx,trxg:pTrxG,trxu:pTrxU,topup:pTopup,topupg:pTopupG,siswa:pSiswa,guru:pGuru,kartu:pKartu,items:pItems,laporan:pLap,settings:pSet,menus:pMenus,users:pUsers,akses:pAkses};
 
 /* ---------- app shell ---------- */
 function applySet(){var s=S.set,r=document.documentElement.style;
  r.setProperty('--pri',s.primary);r.setProperty('--acc',s.accent);r.setProperty('--ff','"'+s.font+'"');r.setProperty('--fs',s.fontSize+'px');
  document.title=s.appName;$('#sn').textContent=s.appName;$('#mn').textContent=s.appName;$('#ms').textContent=s.sekolah||'';$('#lgn').textContent=s.appName;
  ['sl','lgl','ml'].forEach(function(i){var e=$('#'+i);e.style.display=s.logo?'':'none';e.src=s.logo||''})}
-function roleOk(m){var r=(m.roles||'').split(',').map(function(x){return x.trim()}).filter(Boolean);return!r.length||r.indexOf(S.user.role)>=0}
+function roleOk(m){var r=(m.roles||'').split(',').map(function(x){return x.trim()}).filter(Boolean);return(!r.length||r.indexOf(S.user.role)>=0)&&pageOk(m.page)}
 function mi(m,p){return'<div class="mi'+(m.page&&S.page==m.page?' on':'')+'" data-pg="'+esc(m.page)+'"'+(p?' data-tg="'+m.id+'"':'')+' title="'+esc(m.label)+'"><i class="fa '+esc(m.icon||'fa-circle')+'"></i><span class="lbl">'+esc(m.label)+'</span>'+(p?'<i class="fa fa-chevron-down car"></i>':'')+'</div>'}
 function buildMenu(){var ms=S.menus.filter(function(m){return m.aktif!='N'&&roleOk(m)}).sort(function(a,b){return a.urut-b.urut}),h='';
  ms.filter(function(m){return!m.parent}).forEach(function(m){var ch=ms.filter(function(x){return x.parent==m.id});if(!m.page&&!ch.length)return;
@@ -461,9 +502,11 @@ $('#bn').onclick=function(e){var b=e.target.closest('.bi');if(!b)return;var ms=S
  var l=(m.page?[m]:[]).concat(ch),sh=modal(esc(m.label),l.map(function(c){return'<div class="sit" data-pg="'+esc(c.page)+'"><i class="fa '+esc(c.icon||'fa-circle')+'"></i> '+esc(c.label)+'</div>'}).join(''));
  sh.classList.add('bs');sh.onclick=function(ev){var t=ev.target.closest('.sit');if(t){sh.close();go(t.dataset.pg)}else if(ev.target==sh)sh.close()}};
 function loadMenus(){return api('list',{e:'menus'}).then(function(m){S.menus=m;buildMenu()}).catch(fail)}
-function go(p){S.page=p;buildMenu();var mm=S.menus.filter(function(m){return m.page==p})[0];$('#pt').innerHTML='<h1>'+esc(mm?mm.label:'')+'</h1><span class="ul"></span>';$('#pt').style.display=p=='dashboard'?'none':'';var el=$('#ct');el.innerHTML='';(PAGES[p]||function(e){e.innerHTML='<p class="mu">Halaman tidak tersedia</p>'})(el);$('#app').classList.remove('mob');$('#main').scrollTop=0}
+function go(p){if(!pageOk(p)){toast('Anda tidak punya akses ke halaman ini',1);return}S.page=p;buildMenu();var mm=S.menus.filter(function(m){return m.page==p})[0];$('#pt').innerHTML='<h1>'+esc(mm?mm.label:'')+'</h1><span class="ul"></span>';$('#pt').style.display=p=='dashboard'?'none':'';var el=$('#ct');el.innerHTML='';(PAGES[p]||function(e){e.innerHTML='<p class="mu">Halaman tidak tersedia</p>'})(el);$('#app').classList.remove('mob');$('#main').scrollTop=0}
 function startApp(){$('#lg').style.display='none';$('#app').style.display='flex';$('#who .lbl').textContent=S.user.nama+' ('+S.user.role+')';
- loadMenus().then(function(){go('dashboard')})}
+ $('#fab').style.display=canScan()?'':'none';
+ loadMenus().then(function(){var f=S.menus.filter(function(m){return m.aktif!='N'&&m.page&&roleOk(m)}).sort(function(a,b){return a.urut-b.urut})[0];
+  if(f)go(f.page);else{$('#ct').innerHTML='<p class="mu" style="padding:12px">Belum ada menu yang bisa Anda akses. Hubungi admin.</p>'}})}
 function logout(silent){if(!silent&&S.token)api('logout').catch(function(){});S.token=null;store('sc_tk',null);$('#app').style.display='none';$('#lg').style.display='flex';$('#lp').value=''}
 function setTheme(t){document.documentElement.dataset.theme=t;store('sc_th',t);$('#mth').innerHTML='<i class="fa fa-'+(t=='dark'?'sun':'moon')+'"></i>';$('#thm').innerHTML=t=='dark'?'<i class="fa fa-sun"></i><span class="lbl">Mode Normal</span>':'<i class="fa fa-moon"></i><span class="lbl">Mode Gelap</span>'}
 
