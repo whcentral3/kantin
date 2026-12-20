@@ -560,6 +560,7 @@ function pAkses(el){
  var D=null,MR=[],role='manager',tab='menu';
  el.innerHTML='<div class="tc"><div class="th"><h2><i class="fa fa-user-shield"></i> Hak Akses &amp; Tampilan Menu</h2><div class="tt"><button class="btn" data-t="menu">Tampilan Menu</button><button class="btn s2" data-t="perm">Hak Akses (Lihat / Tambah / Ubah / Hapus)</button></div></div><div id="ak" class="mu">Memuat...</div></div>';
  var ak=$('#ak',el);
+ function plabel(p){return PGL[p]||(MR.filter(function(m){return m.page==p})[0]||{}).label||p}
  function ordered(ms){var top=ms.filter(function(m){return!m.parent}).sort(function(a,b){return a.urut-b.urut}),o=[];
   top.forEach(function(m){o.push(m);ms.filter(function(x){return x.parent==m.id}).sort(function(a,b){return a.urut-b.urut}).forEach(function(c){o.push(c)})});return o}
  function drawMenu(){
