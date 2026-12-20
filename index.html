@@ -591,6 +591,79 @@ function pAkses(el){
 
 var PAGES={dashboard:pDash,trx:pTrx,trxg:pTrxG,trxu:pTrxU,beli:pBeli,titip:pTitip,topup:pTopup,topupg:pTopupG,siswa:pSiswa,guru:pGuru,kartu:pKartu,items:pItems,laporan:pLap,settings:pSet,menus:pMenus,users:pUsers,akses:pAkses};
 
+ /* ===== v5: STOK OPNAME (tempel SETELAH baris "var PAGES={...};") ===== */
+PGL.opname='Stok Opname';
+function opSg(d){return(d>0?'+':'')+fmt(d)}
+function opTbl(items){
+ if(!items.length)return'<p class="mu">Tidak ada data</p>';
+ var ts=0,tn=0;
+ return'<div class="tw"><table><thead><tr><th>Item</th><th class="r">Stok Sistem</th><th class="r">Stok Fisik</th><th class="r">Selisih</th><th class="r">Nilai Selisih</th></tr></thead><tbody>'
+ +items.map(function(x){ts+=x.selisih;tn+=x.nilai;return'<tr><td>'+esc(x.item)+'</td><td class="r">'+fmt(x.stok_sistem)+'</td><td class="r">'+fmt(x.stok_fisik)+'</td><td class="r '+(x.selisih<0?'neg':'')+'"><b>'+opSg(x.selisih)+'</b></td><td class="r '+(x.nilai<0?'neg':'')+'">'+rp(x.nilai)+'</td></tr>'}).join('')
+ +'</tbody><tfoot><tr><td colspan="3"><b>Total</b></td><td class="r '+(ts<0?'neg':'')+'"><b>'+opSg(ts)+'</b></td><td class="r '+(tn<0?'neg':'')+'"><b>'+rp(tn)+'</b></td></tr></tfoot></table></div>'}
+
+function opDetail(r,load){
+ var acts=(can('e')?'<button class="ib ed" data-e title="Ubah keterangan"><i class="fa fa-pen"></i></button>':'')+(can('d')?'<button class="ib dl" data-d title="Hapus"><i class="fa fa-trash"></i></button>':'');
+ var kv=[['Tanggal',esc(r.tanggal)],['Keterangan',esc(r.ket||'-')],['Jumlah Item',fmt(r.jml_item)],['Total Selisih','<span class="'+(r.selisih<0?'neg':'')+'">'+opSg(r.selisih)+'</span>'],['Nilai Selisih','<span class="'+(r.nilai<0?'neg':'')+'">'+rp(r.nilai)+'</span>'],['Stok sistem disesuaikan',r.adjust=='Y'?'Ya':'Tidak'],['User',esc(r.user)]];
+ var m=modal('Detail Stok Opname','<div class="kvs">'+kv.map(function(x){return'<div class="kv"><span>'+x[0]+'</span><b>'+x[1]+'</b></div>'}).join('')+'</div><h4>Rincian Item (stok sistem saat opname disimpan)</h4><div id="kids"><p class="mu">Memuat...</p></div>',{w:'lg',head:acts});
+ var e=$('[data-e]',m);if(e)e.onclick=function(){m.close();formModal('Ubah Keterangan Opname',[{k:'ket',l:'Keterangan'}],r,function(v,fm){return api('opnameSave',{isNew:false,rec:{id:r.id,ket:v.ket}}).then(function(){fm.close();toast('Tersimpan');load()})})};
+ var d=$('[data-d]',m);if(d)d.onclick=function(){m.close();ask('Hapus data opname <b>'+esc(String(r.tanggal).slice(0,16))+'</b>? Penyesuaian stok sistem (jika ada) tidak dikembalikan.',function(){api('opnameDel',{id:r.id}).then(function(){toast('Terhapus');load()}).catch(fail)})};
+ api('opnameDetail',{id:r.id}).then(function(x){$('#kids',m).innerHTML=opTbl(x.items)}).catch(fail)}
+
+/* Opname baru: scan barcode item (scanner USB / kamera HP), jumlah per scan default 1 */
+function opnameModal(done){
+ var st={items:[],rows:[]},m=modal('Stok Opname Baru','<p class="mu">Memuat...</p>',{w:'lg'}),mb=$('.mb',m);
+ function find(v){var k=String(v).trim().toLowerCase();if(!k)return null;return st.items.filter(function(x){return x.id.toLowerCase()==k||x.nama.toLowerCase()==k})[0]}
+ function sum(){var ts=0;st.rows.forEach(function(r){ts+=r.f-r.s});var e=$('#osm',m);e.textContent=st.rows.length+' item, selisih '+opSg(ts);e.className=ts<0?'neg':''}
+ function list(){
+  $('#ol',m).innerHTML=st.rows.length?'<div class="tw"><table><thead><tr><th>Item</th><th class="r">Stok Sistem</th><th class="r">Fisik</th><th class="r">Selisih</th><th></th></tr></thead><tbody>'
+  +st.rows.map(function(r,i){var d=r.f-r.s;return'<tr><td>'+esc(r.nama)+'</td><td class="r">'+fmt(r.s)+'</td><td class="r"><input data-num data-i="'+i+'" inputmode="numeric" style="width:70px;text-align:right" value="'+fmt(r.f)+'"></td><td class="r'+(d<0?' neg':'')+'" id="od'+i+'"><b>'+opSg(d)+'</b></td><td class="r"><button type="button" class="ib dl" data-rm="'+i+'"><i class="fa fa-xmark"></i></button></td></tr>'}).join('')
+  +'</tbody></table></div>':'<p class="mu">Belum ada item. Scan barcode item untuk mulai menghitung.</p>';
+  sum()}
+ function onBar(c){
+  var it=find(c);if(!it){beep(false);toast('Barcode / item tidak ditemukan: '+c,1);return}
+  var q=Math.max(1,num($('#oq',m).value)||1),r=st.rows.filter(function(x){return x.id==it.id})[0];
+  if(r)r.f+=q;else st.rows.unshift({id:it.id,nama:it.nama,s:it.stok,f:q});
+  beep();toast('+'+q+' '+it.nama);$('#oq',m).value=1;list()}
+ api('opnameItems').then(function(r){
+  st.items=r;
+  mb.innerHTML='<div class="sr" style="align-items:center;margin-bottom:6px"><span class="mu" style="white-space:nowrap">Jumlah per scan</span><input id="oq" data-num inputmode="numeric" value="1" style="width:80px;text-align:center;font-size:1.1em;flex:none"></div>'
+  +'<p class="mu">Jumlah otomatis kembali ke 1 setelah setiap scan. Jika lebih dari 1: ubah jumlah, tekan <b>Enter</b>, lalu scan item berikutnya. Fisik juga bisa diubah langsung di tabel.</p>'
+  +'<div id="obc"></div><datalist id="oil">'+r.map(function(x){return'<option value="'+esc(x.nama)+'">'+esc(x.id)+'</option>'}).join('')+'</datalist><div id="ol"></div>'
+  +'<div class="tot"><span>Total dihitung</span><span id="osm"></span></div>'
+  +'<label style="display:block;margin:4px 0"><input type="checkbox" id="oal"> Item yang tidak discan dianggap fisik 0 (opname total)</label>'
+  +'<label style="display:block;margin:4px 0"><input type="checkbox" id="oad"> Sesuaikan stok sistem dengan stok fisik setelah disimpan</label>'
+  +'<input id="okt" placeholder="Keterangan (opsional)" style="width:100%;margin-top:6px"><div class="fr"><button class="btn s2" type="button" data-x>Batal</button><button class="btn" id="osv" type="button"><i class="fa fa-check"></i> Simpan Opname</button></div>';
+  m.querySelectorAll('[data-x]').forEach(function(b){b.onclick=m.close});
+  scanner($('#obc',m),onBar,{bar:1,keep:1,ph:'Scan barcode item (scanner USB / kamera HP), atau ketik nama / ID lalu Enter'});
+  $('#si',$('#obc',m)).setAttribute('list','oil');
+  var oq=$('#oq',m);
+  oq.addEventListener('focus',function(){this.select()});
+  oq.addEventListener('keydown',function(e){if(e.key=='Enter'){e.preventDefault();$('#si',$('#obc',m)).focus()}});
+  mb.addEventListener('input',function(e){var t=e.target;if(t.dataset&&t.dataset.i!=null&&t.dataset.num!=null){var r=st.rows[+t.dataset.i],d;r.f=num(t.value);d=r.f-r.s;var c=$('#od'+t.dataset.i,m);c.innerHTML='<b>'+opSg(d)+'</b>';c.className='r'+(d<0?' neg':'');sum()}});
+  mb.addEventListener('click',function(e){var x=e.target.closest('[data-rm]');if(x){st.rows.splice(+x.dataset.rm,1);list()}});
+  $('#osv',m).onclick=function(){
+   if(!st.rows.length&&!$('#oal',m).checked){toast('Belum ada item yang dihitung',1);return}
+   var b=this;b.disabled=true;
+   api('opnameSave',{isNew:true,rec:{ket:$('#okt',m).value,adjust:$('#oad',m).checked,all:$('#oal',m).checked,items:st.rows.map(function(x){return{item_id:x.id,qty:x.f}})}})
+   .then(function(res){toast('Opname tersimpan: '+res.jml+' item, selisih '+opSg(res.selisih));m.close();done()}).catch(function(er){b.disabled=false;fail(er)})};
+  list()}).catch(function(e){m.close();fail(e)})}
+
+function pOpname(el){
+ var box=document.createElement('div'),t;el.appendChild(box);
+ function load(){return api('opnameList').then(function(r){t.set(r)}).catch(fail)}
+ t=mkTable(box,{title:'Stok Opname',icon:'fa-clipboard-check',file:'StokOpname',rows:[],
+  cols:[{k:'tanggal',t:'Tanggal'},{k:'jml_item',t:'Jumlah Item',n:1},
+   {k:'selisih',t:'Selisih Stok',n:1,f:function(r){return'<b class="'+(r.selisih<0?'neg':'')+'">'+opSg(r.selisih)+'</b>'}},
+   {k:'nilai',t:'Nilai Selisih',n:1,f:function(r){return'<span class="'+(r.nilai<0?'neg':'')+'">'+rp(r.nilai)+'</span>'}},
+   {k:'adjust',t:'Stok Disesuaikan',c:'hm',f:function(r){return r.adjust=='Y'?'Ya':'Tidak'}},
+   {k:'ket',t:'Keterangan',c:'hm'},{k:'user',t:'User',c:'hm'}],
+  add:function(){opnameModal(load)},
+  edit:function(r){formModal('Ubah Keterangan Opname',[{k:'ket',l:'Keterangan'}],r,function(v,fm){return api('opnameSave',{isNew:false,rec:{id:r.id,ket:v.ket}}).then(function(){fm.close();toast('Tersimpan');load()})})},
+  delAct:function(r){ask('Hapus data opname <b>'+esc(String(r.tanggal).slice(0,16))+'</b>? Penyesuaian stok sistem (jika ada) tidak dikembalikan.',function(){api('opnameDel',{id:r.id}).then(function(){toast('Terhapus');load()}).catch(fail)})},
+  detail:function(r){opDetail(r,load)}});
+ load()}
+PAGES.opname=pOpname;
+ 
 /* ---------- app shell ---------- */
 function applySet(){var s=S.set,r=document.documentElement.style;
  r.setProperty('--pri',s.primary);r.setProperty('--acc',s.accent);r.setProperty('--ff','"'+s.font+'"');r.setProperty('--fs',s.fontSize+'px');
