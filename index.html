@@ -591,6 +591,134 @@ function pAkses(el){
 
 var PAGES={dashboard:pDash,trx:pTrx,trxg:pTrxG,trxu:pTrxU,beli:pBeli,titip:pTitip,topup:pTopup,topupg:pTopupG,siswa:pSiswa,guru:pGuru,kartu:pKartu,items:pItems,laporan:pLap,settings:pSet,menus:pMenus,users:pUsers,akses:pAkses};
 
+/* ===== v6: TRANSAKSI TERPADU (tempel SETELAH baris "var PAGES={...};" dan blok v5) ===== */
+(function(){var s=document.createElement('style');s.textContent='.seg{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}.seg button{flex:1;min-width:90px;padding:10px 12px;border:1px solid var(--bd);background:var(--card);color:var(--tx);border-radius:8px;cursor:pointer;font-weight:bold}.seg button.on{background:var(--acc);color:#fff;border-color:var(--acc)}.seg button:disabled{opacity:.4;cursor:not-allowed}.seg.sm button{flex:none;min-width:70px;padding:6px 10px;font-weight:normal}';document.head.appendChild(s)})();
+var TRX_PRE=null;
+PGL.trx='Transaksi';
+function trxModal(tp,done,pre){TRX_PRE=pre||null;go('trx')} /* tombol "Add Transaksi" dari Scan cepat -> halaman Transaksi */
+
+function trxDetail(r){
+ var um=r.tipe=='Umum',by=r.pembayaran||'Kartu',kv=[['Tanggal',esc(r.tanggal)],['Tipe',esc(r.tipe)],['Nama',esc(r.nama)],['Kelas / Jabatan',esc(r.kelas||'-')],['Pembayaran',esc(by)+(r.lembaga?' ('+esc(r.lembaga)+')':'')],['Total',rp(r.total)]];
+ if(!um&&by=='Kartu')kv.push(['Saldo Awal',rp(r.saldo_awal)],['Saldo Akhir',rp(r.saldo_akhir)]);
+ if(r.bayar)kv.push(['Uang Diterima',rp(r.bayar)],['Kembali',rp(r.kembali)]);
+ kv.push(['Keterangan',esc(r.ket||'-')],['User',esc(r.user)]);
+ var m=modal('Detail Transaksi','<div class="kvs">'+kv.map(function(x){return'<div class="kv"><span>'+x[0]+'</span><b>'+x[1]+'</b></div>'}).join('')+'</div><div id="kids"><p class="mu">Memuat...</p></div>',{w:'lg'});
+ api('detail',{e:'trx',id:r.id}).then(function(d){$('#kids',m).innerHTML='<h4>Rincian Item</h4>'+mini([['Item','item'],['Harga','harga','rp'],['Qty','qty','n'],['Subtotal','subtotal','rp']],d.items)}).catch(fail)}
+
+function pTransaksi(el){
+ var LEM=['DCIT','SDIT','SMPIT','MAU','PONTREND','PPTQ','TPQ','TKQ','DTQ','Yayasan','Lain-lain'],BY=['Kartu','Tunai','Kasbon','Lembaga'],
+  TL={siswa:['Siswa','fa-user-graduate'],guru:['Guru/Pegawai','fa-user-tie'],umum:['Umum','fa-basket-shopping']},TR={siswa:'Siswa',guru:'Guru',umum:'Umum'},
+  st={tp:'siswa',s:null,cart:[],items:[],by:'Kartu',lem:'',nm:'',pb:''},touch='ontouchstart' in window,
+  Q=function(s){return $(s,el)};
+ if(TRX_PRE){st.s=TRX_PRE;st.tp=TRX_PRE._t||'siswa';TRX_PRE=null}
+ el.innerHTML='<div class="tc"><div class="th"><h2><i class="fa fa-cash-register"></i> Form Transaksi</h2></div>'
+  +'<div class="seg" id="tb"></div><div id="pa"></div>'
+  +'<h4>Item</h4><div id="ipk"></div>'
+  +'<details style="margin:6px 0"><summary class="mu" style="cursor:pointer">Daftar item (stok paling sedikit di atas)</summary><div class="ig" id="ib" style="max-height:210px;overflow:auto"></div></details>'
+  +'<details style="margin:6px 0"><summary class="mu" style="cursor:pointer">+ Item manual</summary><div class="man"><input id="xmn" placeholder="Nama item"><input id="xmh" data-num inputmode="numeric" placeholder="Harga"><input id="xmq" data-num inputmode="numeric" value="1"><button type="button" class="btn" id="xma"><i class="fa fa-plus"></i></button></div></details>'
+  +'<div id="cart"></div>'
+  +'<h4>Pembayaran</h4><div class="seg" id="by"></div><div id="bx"></div><p class="neg" id="hn" style="margin:4px 0"></p>'
+  +'<input id="kt" placeholder="Keterangan (opsional)" style="width:100%;margin-top:6px"><div class="fr"><button type="button" class="btn s2" id="rst">Reset</button><button type="button" class="btn" id="sv"><i class="fa fa-check"></i> Simpan Transaksi</button></div></div><div id="hist"></div>';
+ Q('#ipk').innerHTML='<div class="sr"><div class="sw"><input id="ii" placeholder="Scan barcode item (scanner USB / kamera HP) atau ketik nama / ID item" autocomplete="off"><div class="sgs" id="ig" style="display:none"></div></div><button type="button" class="btn" id="ic" title="Scan barcode dengan kamera HP"><i class="fa fa-camera"></i><span class="hm"> Scan Kamera</span></button></div>';
+ var ii=Q('#ii'),ig=Q('#ig');
+ function hideG(){ig.style.display='none';ig.innerHTML=''}
+ function tot(){return st.cart.reduce(function(s,c){return s+c.qty*c.harga},0)}
+ /* ----- tipe: Siswa / Guru / Umum ----- */
+ function rt(){Q('#tb').innerHTML=['siswa','guru','umum'].map(function(k){return'<button type="button" data-tp="'+k+'" class="'+(st.tp==k?'on':'')+'"><i class="fa '+TL[k][1]+'"></i> '+TL[k][0]+'</button>'}).join('')}
+ function person(){var a=Q('#pa');
+  if(st.tp=='umum'){a.innerHTML='<p class="mu"><i class="fa fa-circle-info"></i> Transaksi umum: scan QR kartu diabaikan.</p>';return}
+  if(st.s){a.innerHTML=stuCard(st.s)+'<div class="fr" style="margin-top:0;justify-content:flex-start"><button type="button" class="btn s2" id="rs2">Ganti '+(st.tp=='guru'?'guru/pegawai':'siswa')+'</button></div>';return}
+  a.innerHTML='<div id="psc"></div>';
+  scanner(Q('#psc'),function(c){api('find',{code:c}).then(setP).catch(fail)},{ph:'Scan QR kartu siswa / guru (scanner USB / kamera HP), atau ketik ID / NIS / NIP / nama'})}
+ function setP(s){st.s=s;st.tp=s._t||st.tp;rt();person();renderPay();if(!touch)ii.focus()}
+ /* ----- item ----- */
+ function grid(){Q('#ib').innerHTML=st.items.map(function(x,i){return'<button type="button" data-it="'+i+'">'+esc(x.nama)+' <b>'+rp(x.harga_jual)+'</b> <small class="'+(lowStok(x)||x.stok<=0?'neg':'mu')+'">stok '+fmt(x.stok)+'</small></button>'}).join('')||'<p class="mu">Belum ada item</p>'}
+ function loadItems(){var f=function(r){st.items=r.filter(function(x){return x.aktif!='N'}).sort(function(a,b){return a.stok-b.stok||a.nama.localeCompare(b.nama)});grid()};
+  return apiC('list',{e:'items'},f).then(f).catch(fail)}
+ function find(q){q=q.trim().toLowerCase();if(!q)return[];return st.items.filter(function(x){return x.id.toLowerCase().indexOf(q)>=0||x.nama.toLowerCase().indexOf(q)>=0})}
+ function add(it){var f=st.cart.filter(function(x){return x.item_id==it.id})[0];
+  if(f)f.qty++;else st.cart.unshift({item_id:it.id,item:it.nama,harga:it.harga_jual,qty:1});
+  beep();hideG();ii.value='';if(!touch)ii.focus();toast('+ '+it.nama+(it.stok<=0?' (stok sistem 0)':''),it.stok<=0);cart()}
+ function addCode(c){var k=c.trim().toLowerCase(),it=st.items.filter(function(x){return x.id.toLowerCase()==k})[0]||st.items.filter(function(x){return x.nama.toLowerCase()==k})[0];
+  if(!it){var r=find(k);if(r.length==1)it=r[0]}
+  if(!it){beep(false);toast('Item tidak ditemukan: '+c,1);return}
+  add(it)}
+ ii.addEventListener('input',function(){var q=ii.value.trim();if(!q){hideG();return}var r=find(q).slice(0,8);
+  ig.innerHTML=r.length?r.map(function(x){return'<div data-id="'+esc(x.id)+'"><span><b>'+esc(x.nama)+'</b><br><small class="mu">'+esc(x.id)+' &bull; '+rp(x.harga_jual)+'</small></span><span class="'+(lowStok(x)||x.stok<=0?'neg':'mu')+'">stok '+fmt(x.stok)+'</span></div>'}).join(''):'<div class="mu">Item tidak ditemukan</div>';ig.style.display='block'});
+ ii.addEventListener('keydown',function(e){if(e.key=='Enter'){e.preventDefault();addCode(ii.value)}else if(e.key=='Escape')hideG()});
+ ig.onclick=function(e){var d=e.target.closest('[data-id]');if(d)addCode(d.dataset.id)};
+ Q('#ic').onclick=function(){camScan(addCode,{bar:true,multi:true})};
+ Q('#ib').onclick=function(e){var b=e.target.closest('[data-it]');if(b)add(st.items[+b.dataset.it])};
+ Q('#xma').onclick=function(){var n=Q('#xmn').value.trim(),h=Q('#xmh').value,q=num(Q('#xmq').value)||1;if(!n||h===''){toast('Isi nama & harga item',1);return}
+  st.cart.unshift({item_id:'',item:n,harga:num(h),qty:q});Q('#xmn').value='';Q('#xmh').value='';Q('#xmq').value=1;cart()};
+ /* ----- keranjang & total ----- */
+ function cart(){
+  Q('#cart').innerHTML=(st.cart.length?'<div class="tw"><table><thead><tr><th>Item</th><th class="r">Harga</th><th class="r">Jumlah</th><th class="r">Subtotal</th><th></th></tr></thead><tbody>'
+   +st.cart.map(function(c,i){return'<tr><td>'+esc(c.item)+'</td><td class="r">'+rp(c.harga)+'</td><td class="r"><button type="button" class="ib" data-q="-1" data-i="'+i+'">-</button> <input data-num data-ci="'+i+'" inputmode="numeric" style="width:56px;text-align:center" value="'+fmt(c.qty)+'"> <button type="button" class="ib" data-q="1" data-i="'+i+'">+</button></td><td class="r" id="cs'+i+'">'+rp(c.qty*c.harga)+'</td><td class="r"><button type="button" class="ib dl" data-rm="'+i+'"><i class="fa fa-xmark"></i></button></td></tr>'}).join('')+'</tbody></table></div>'
+   :'<p class="mu">Scan barcode atau cari item: item langsung masuk. Sesuaikan jumlah (ubah angka lalu Enter), lalu scan item berikutnya.</p>')
+   +'<div class="tot"><span>Total</span><span id="tt"></span></div>';
+  calc()}
+ var cb=Q('#cart');
+ cb.addEventListener('click',function(e){var t=e.target,x;
+  if(x=t.closest('[data-q]')){var c=st.cart[+x.dataset.i];c.qty+=+x.dataset.q;if(c.qty<=0)st.cart.splice(+x.dataset.i,1);cart()}
+  else if(x=t.closest('[data-rm]')){st.cart.splice(+x.dataset.rm,1);cart()}});
+ cb.addEventListener('input',function(e){var t=e.target;if(t.dataset&&t.dataset.ci!=null){var c=st.cart[+t.dataset.ci];c.qty=num(t.value);var s=$('#cs'+t.dataset.ci,el);if(s)s.textContent=rp(c.qty*c.harga);calc()}});
+ cb.addEventListener('keydown',function(e){if(e.key=='Enter'&&e.target.dataset&&e.target.dataset.ci!=null){e.preventDefault();ii.focus()}}); /* Enter: kembali ke kolom scan item */
+ cb.addEventListener('focusin',function(e){if(e.target.dataset&&e.target.dataset.ci!=null)e.target.select()});
+ /* ----- pembayaran ----- */
+ function renderPay(){var um=st.tp=='umum';if(um&&st.by=='Kartu')st.by='Tunai';
+  Q('#by').innerHTML=BY.map(function(b){return'<button type="button" data-by="'+b+'" class="'+(st.by==b?'on':'')+'"'+(b=='Kartu'&&um?' disabled':'')+'>'+b+'</button>'}).join('');
+  var h='';
+  if(um)h+='<input id="pn" placeholder="Nama pembeli (opsional; wajib untuk kasbon)" style="width:100%;margin:4px 0" value="'+esc(st.nm)+'">';
+  if(st.by=='Kartu')h+='<div class="tot" style="font-size:1em"><span>Saldo kartu</span><span id="b1"></span></div><div class="tot" style="font-size:1em"><span>Sisa saldo</span><span id="b2"></span></div>';
+  else if(st.by=='Tunai')h+='<input id="pb" data-num inputmode="numeric" placeholder="Uang diterima (opsional, untuk kembalian)" style="width:100%;margin:4px 0" value="'+esc(st.pb)+'"><div class="tot" style="font-size:1em"><span>Kembalian</span><span id="b3">-</span></div>';
+  else if(st.by=='Kasbon')h+='<p class="mu">Dicatat sebagai kasbon (belum dibayar). Saldo kartu tidak berubah.</p>';
+  else h+='<p class="mu">Pilih lembaga yang menanggung transaksi ini:</p><div class="seg sm" id="lm">'+LEM.map(function(l){return'<button type="button" data-lem="'+l+'" class="'+(st.lem==l?'on':'')+'">'+l+'</button>'}).join('')+'</div>';
+  Q('#bx').innerHTML=h;
+  var pn=Q('#pn');if(pn)pn.addEventListener('input',function(){st.nm=pn.value;calc()});
+  var pb=Q('#pb');if(pb)pb.addEventListener('input',function(){st.pb=pb.value;calc()});
+  calc()}
+ function calc(){var t=tot(),ok=st.cart.length>0&&st.cart.every(function(c){return c.qty>0}),um=st.tp=='umum',msg='';
+  if(!st.cart.length)msg='Tambahkan item';
+  var tt=Q('#tt');if(tt)tt.textContent=rp(t);
+  if(!um&&!st.s){ok=false;msg='Scan kartu '+(st.tp=='guru'?'guru/pegawai':'siswa')+' terlebih dahulu'}
+  if(st.by=='Kartu'&&st.s){var sisa=st.s.saldo-t,b1=Q('#b1'),b2=Q('#b2');if(b1)b1.textContent=rp(st.s.saldo);if(b2){b2.textContent=rp(sisa);b2.className=sisa<0?'neg':''}if(sisa<0){ok=false;msg='Saldo kartu tidak cukup'}}
+  if(st.by=='Tunai'){var by=num(st.pb),b3=Q('#b3');if(b3)b3.textContent=by?(by>=t?rp(by-t):'Kurang '+rp(t-by)):'-';if(by&&by<t){ok=false;msg='Uang diterima kurang dari total'}}
+  if(st.by=='Lembaga'&&!st.lem){ok=false;msg='Pilih lembaga'}
+  if(st.by=='Kasbon'&&um&&!st.nm.trim()){ok=false;msg='Isi nama pembeli untuk kasbon'}
+  if(st.cart.some(function(c){return!(c.qty>0)})&&st.cart.length){ok=false;msg='Jumlah item harus lebih dari 0'}
+  Q('#sv').disabled=!ok;Q('#hn').textContent=ok?'':msg}
+ Q('#tb').onclick=function(e){var b=e.target.closest('[data-tp]');if(!b||b.dataset.tp==st.tp)return;
+  st.tp=b.dataset.tp;if(st.tp=='umum')st.s=null;else if(st.s&&st.s._t!=st.tp)st.s=null;rt();person();renderPay()};
+ Q('#pa').onclick=function(e){if(e.target.closest('#rs2')){st.s=null;person();calc()}};
+ Q('#by').onclick=function(e){var b=e.target.closest('[data-by]');if(!b||b.disabled)return;st.by=b.dataset.by;
+  if(st.by=='Lembaga'&&!st.lem&&st.s&&LEM.indexOf(st.s.lembaga)>=0)st.lem=st.s.lembaga;renderPay()};
+ Q('#bx').onclick=function(e){var b=e.target.closest('[data-lem]');if(!b)return;st.lem=b.dataset.lem;
+  Q('#lm').querySelectorAll('button').forEach(function(x){x.className=x.dataset.lem==st.lem?'on':''});calc()};
+ function reset(){st.s=null;st.cart=[];st.by=st.tp=='umum'?'Tunai':'Kartu';st.lem='';st.nm='';st.pb='';Q('#kt').value='';rt();person();cart();renderPay()}
+ Q('#rst').onclick=reset;
+ Q('#sv').onclick=function(){var b=this;b.disabled=true;
+  var rec={tipe:TR[st.tp],pembayaran:st.by,lembaga:st.by=='Lembaga'?st.lem:'',ket:Q('#kt').value,items:st.cart.map(function(c){return{item_id:c.item_id,item:c.item,harga:c.harga,qty:c.qty}})};
+  if(st.tp=='umum')rec.nama=st.nm;else rec.siswa_id=st.s.id;
+  if(st.by=='Tunai')rec.bayar=num(st.pb);
+  api('save',{e:'trx',isNew:true,rec:rec}).then(function(r){
+   toast(st.by=='Kartu'?'Berhasil. Sisa saldo '+rp(r.saldo):(st.by=='Tunai'&&r.kembali>0?'Berhasil. Kembalian '+rp(r.kembali):'Transaksi tersimpan'));
+   reset();loadItems();loadHist()}).catch(function(er){fail(er);calc()})};
+ /* ----- riwayat ----- */
+ var ht;
+ function loadHist(){return api('list',{e:'trx'}).then(function(r){ht.set(r)}).catch(fail)}
+ ht=mkTable(Q('#hist'),{title:'Riwayat Transaksi',icon:'fa-clock-rotate-left',file:'Transaksi',rows:[],
+  cols:[{k:'tanggal',t:'Tanggal',f:function(r){return esc(String(r.tanggal).slice(0,16))},xv:function(r){return String(r.tanggal).slice(0,16)}},
+   {k:'tipe',t:'Tipe',c:'hm'},{k:'nama',t:'Nama'},{k:'kelas',t:'Kelas / Jabatan',c:'hm'},
+   {k:'pembayaran',t:'Pembayaran',f:function(r){return esc(r.pembayaran||'Kartu')+(r.lembaga?' <span class="mu">('+esc(r.lembaga)+')</span>':'')}},
+   R('total','Total'),{k:'saldo_akhir',t:'Saldo Akhir',n:1,c:'hm',f:function(r){return r.tipe=='Umum'?'-':rp(r.saldo_akhir)}},
+   {k:'ket',t:'Ket',c:'hm'},{k:'user',t:'User',c:'hm'}],
+  edit:function(r){formModal('Ubah Keterangan Transaksi',[{k:'ket',l:'Keterangan'}],r,function(v,m){return api('save',{e:'trx',isNew:false,rec:{id:r.id,ket:v.ket}}).then(function(){m.close();toast('Tersimpan');loadHist()})})},
+  delAct:function(r){ask('Hapus transaksi <b>'+esc(r.nama)+' '+rp(r.total)+'</b>?'+((r.tipe!='Umum'&&(r.pembayaran||'Kartu')=='Kartu')?' Saldo kartu dikembalikan.':'')+' Stok item dikembalikan.',function(){api('del',{e:'trx',id:r.id}).then(function(){toast('Terhapus');loadHist();loadItems()}).catch(fail)})},
+  detail:trxDetail});
+ rt();person();cart();renderPay();loadItems();loadHist()}
+PAGES.trx=pTransaksi;PAGES.trxg=pTransaksi;PAGES.trxu=pTransaksi;
+ 
  /* ===== v5: STOK OPNAME (tempel SETELAH baris "var PAGES={...};") ===== */
 PGL.opname='Stok Opname';
 function opSg(d){return(d>0?'+':'')+fmt(d)}
